@@ -15,6 +15,7 @@ import sys
 import time
 
 from base64 import b64decode, b64encode
+from contextlib import AsyncExitStack, ExitStack
 from io import BytesIO
 from logging import LoggerAdapter, Logger
 from pathlib import Path
@@ -262,10 +263,33 @@ class Capture():
 
     async def __aenter__(self) -> Capture:
         """Launch Playwright and the configured browser for this capture."""
-        try:
-            self.playwright = await async_playwright().start()
-        except Exception as e:
-            raise PlaywrightCaptureException('Unable to launch Playwright.') from e
+        async with AsyncExitStack() as resources:
+            # Remove temporary files after the browser and driver have stopped.
+            files = resources.enter_context(ExitStack())
+            try:
+                self.playwright = await async_playwright().start()
+            except Exception as e:
+                raise PlaywrightCaptureException('Unable to launch Playwright.') from e
+            resources.push_async_callback(self._stop_playwright)
+
+            await self._launch_browser()
+            resources.push_async_callback(self._close_browser)
+
+            har_dir = files.enter_context(TemporaryDirectory(
+                prefix='playwright_capture_har', ignore_cleanup_errors=True))
+            self._temp_har_path = Path(har_dir) / 'capture.har'
+            self._temp_video_dir: str | None = None
+            if self.with_video:
+                self._temp_video_dir = files.enter_context(TemporaryDirectory(
+                    prefix='playwright_capture_video', ignore_cleanup_errors=True))
+
+            self._already_captured: set[str] = set()
+            self.errors: list[str] = []
+            self._resources = resources.pop_all()
+        return self
+
+    async def _launch_browser(self) -> None:
+        """Resolve the configured browser and launch it using the active driver."""
 
         if self.device_name:
             if self.device_name in self.playwright.devices:
@@ -308,25 +332,7 @@ class Capture():
             env=launch_env,
         )
 
-        # Set of URLs that were captured in that context
-        self._already_captured: set[str] = set()
-
-        # Create the temporary file to store the HAR content.
-        self._temp_harfile = NamedTemporaryFile(delete=False, prefix="playwright_capture_har", suffix=".json")
-
-        # if the capture is triggered with video, create the directory
-        self._temp_video_dir: TemporaryDirectory[str] | None = None
-        if self.with_video:
-            self._temp_video_dir = TemporaryDirectory(prefix="playwright_capture_video", ignore_cleanup_errors=True)
-
-        # all the errors gathered during the capture
-        self.errors: list[str] = []
-
-        return self
-
-    async def __aexit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> bool:
-        """Close browser resources and suppress exceptions like the upstream context manager."""
-
+    async def _close_browser(self) -> None:
         if self.browser.is_connected():
             try:
                 await self.browser.close(reason="Closing browser at the end of the capture.")
@@ -335,23 +341,16 @@ class Capture():
                 self.logger.info(f'Unable to close browser: {e}')
         else:
             self.logger.info('Browser already disconnected.')
+
+    async def _stop_playwright(self) -> None:
         try:
             await self.playwright.stop()
         except Exception as e:
-            # this should't happen, but just in case it does...
             self.logger.info(f'Unable to stop playwright: {e}')
 
-        try:
-            os.unlink(self._temp_harfile.name)
-        except Exception as e:
-            self.logger.warning(f'Unable to remove temp HAR file {self._temp_harfile.name}: {e}')
-
-        if self.with_video and self._temp_video_dir:
-            try:
-                self._temp_video_dir.cleanup()
-            except Exception as e:
-                self.logger.warning(f'Unable to remove temp video directory {self._temp_video_dir.name}: {e}')
-
+    async def __aexit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> bool:
+        """Release the capture resources and propagate capture errors."""
+        await self._resources.aclose()
         if exc_type:
             self.logger.warning(f'An exception occured during the capture: {exc_value}')
             return False
@@ -568,7 +567,7 @@ class Capture():
                 pass
 
         self.context = await self.browser.new_context(
-            record_har_path=self._temp_harfile.name,
+            record_har_path=self._temp_har_path,
             ignore_https_errors=True,
             bypass_csp=True,
             no_viewport=vp is None,  # Allows resize in headfull mode.
@@ -580,7 +579,7 @@ class Capture():
             color_scheme=self._color_scheme,
             viewport=vp,  # type: ignore[arg-type]
             storage_state=self._storage,  # type: ignore[arg-type]
-            record_video_dir=self._temp_video_dir.name if self._temp_video_dir else None,
+            record_video_dir=self._temp_video_dir,
             record_video_size=self.__video_size(vp) if self._temp_video_dir else None,  # type: ignore[arg-type]
             **device_context_settings
         )
@@ -1206,13 +1205,13 @@ class Capture():
                     await self.context.close(reason="Closing the context because the capture finished.")
                     self.logger.debug('Context closed.')
 
-            with open(self._temp_harfile.name, 'rb') as _har:
+            with self._temp_har_path.open('rb') as _har:
                 to_return['har'] = orjson.loads(_har.read())
             self.logger.debug('Got HAR.')
 
             if self.with_video and self._temp_video_dir:
                 videos: list[tuple[str, bytes]] = []
-                for video_file in Path(self._temp_video_dir.name).iterdir():
+                for video_file in Path(self._temp_video_dir).iterdir():
                     with video_file.open('rb') as _vf:
                         videos.append((os.path.basename(video_file), _vf.read()))
 
