@@ -266,18 +266,19 @@ class Capture():
         async with AsyncExitStack() as resources:
             # Remove temporary files after the browser and driver have stopped.
             files = resources.enter_context(ExitStack())
+
             try:
-                self.playwright = await async_playwright().start()
+                self.playwright = await resources.enter_async_context(async_playwright())
             except Exception as e:
                 raise PlaywrightCaptureException('Unable to launch Playwright.') from e
-            resources.push_async_callback(self._stop_playwright)
 
             await self._launch_browser()
             resources.push_async_callback(self._close_browser)
 
-            har_dir = files.enter_context(TemporaryDirectory(
-                prefix='playwright_capture_har', ignore_cleanup_errors=True))
-            self._temp_har_path = Path(har_dir) / 'capture.har'
+            # NOTE: The playwright browser context gets the path, and open/close a new file handle
+            # This file is closed and deleted properly on teardwown
+            self._temp_har_path = files.enter_context(NamedTemporaryFile(prefix="playwright_capture_har", suffix=".json"))
+
             self._temp_video_dir: str | None = None
             if self.with_video:
                 self._temp_video_dir = files.enter_context(TemporaryDirectory(
@@ -341,12 +342,6 @@ class Capture():
                 self.logger.info(f'Unable to close browser: {e}')
         else:
             self.logger.info('Browser already disconnected.')
-
-    async def _stop_playwright(self) -> None:
-        try:
-            await self.playwright.stop()
-        except Exception as e:
-            self.logger.info(f'Unable to stop playwright: {e}')
 
     async def __aexit__(self, exc_type: Any, exc_value: Any, traceback: Any) -> bool:
         """Release the capture resources and propagate capture errors."""
@@ -567,7 +562,7 @@ class Capture():
                 pass
 
         self.context = await self.browser.new_context(
-            record_har_path=self._temp_har_path,
+            record_har_path=self._temp_har_path.name,
             ignore_https_errors=True,
             bypass_csp=True,
             no_viewport=vp is None,  # Allows resize in headfull mode.
@@ -1205,8 +1200,8 @@ class Capture():
                     await self.context.close(reason="Closing the context because the capture finished.")
                     self.logger.debug('Context closed.')
 
-            with self._temp_har_path.open('rb') as _har:
-                to_return['har'] = orjson.loads(_har.read())
+            self._temp_har_path.seek(0)
+            to_return['har'] = orjson.loads(self._temp_har_path.read())
             self.logger.debug('Got HAR.')
 
             if self.with_video and self._temp_video_dir:
