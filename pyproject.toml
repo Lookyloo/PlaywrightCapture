@@ -1,6 +1,6 @@
 [project]
 name = "PlaywrightCapture"
-version = "1.43.7"
+version = "1.43.8"
 description = "A simple library to capture websites using playwright"
 authors = [
     {name="Raphaël Vinot", email= "raphael.vinot@circl.lu"}
@@ -26,7 +26,7 @@ dependencies = [
     "pure-magic-rs (>=0.6.2)",
     "lookyloo-models (>=0.5.0)",
     "charset-normalizer (>=3.4.6,<4.0.0)",
-    "pyfaup-rs (>=0.4.31)"
+    "pyfaup-rs (>=0.4.32)"
 ]
 
 [project.urls]
@@ -45,7 +45,7 @@ classifiers=[
 [project.optional-dependencies]
 recaptcha = [
     "pydub-ng (>=0.2.0)",
-    "SpeechRecognition (>=3.17.0)"
+    "SpeechRecognition (>=3.18.0)"
 ]
 
 [tool.poetry.group.dev.dependencies]
