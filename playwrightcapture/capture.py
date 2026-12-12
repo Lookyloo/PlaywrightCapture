@@ -1073,12 +1073,11 @@ class Capture():
         await self._safe_wait(page)
         self.logger.debug('Done with waiting.')
 
-    async def _safe_get_storage_state(self, page: Page) -> dict[str, Any]:
+    async def _safe_get_storage_state(self, page: Page, in_secure_context: bool) -> dict[str, Any]:
         # Collect storage state, including IndexedDB, to capture the full browser state.
         # 2026-09-08: add WebAuth credentials
         # 2026-09-17: Add opfs
         # 2026-10-06: Do not try to get the OPFS from non-secure context, it always fails.
-        in_secure_context = any(page.url.startswith(b) for b in ['https://', 'file://', 'http://localhost'])
         if not in_secure_context:
             self.logger.info("Not in a secure context, skip OPFS.")
 
@@ -1128,6 +1127,7 @@ class Capture():
         """Common finalization logic for captures (downloads, cookies, storage, HAR, socks5, timestamps)."""
 
         self.logger.debug('Finishing up capture (helper).')
+        in_secure_context = any(page.url.startswith(b) for b in ['https://', 'file://', 'http://localhost'])
 
         # We may have multiple downloads triggered via JS; if so, deduplicate them and,
         # when there is more than one, bundle them into a zip stored in-memory.
@@ -1166,14 +1166,15 @@ class Capture():
             self.errors.append(f'[Generic Exception] Unable to get the cookies: {e}')
             self.should_retry = True
 
-        to_return['storage'] = await self._safe_get_storage_state(page)
+        to_return['storage'] = await self._safe_get_storage_state(page, in_secure_context=in_secure_context)
 
         if self.browser_name == 'chromium':
             # not supported in other browsers (permissions)
             try:
-                # get the content of the clipboard, if any
-                if clipboard_content := await page.evaluate('() => navigator.clipboard.readText()'):
-                    self.javascript_context['clipboard_content'] = clipboard_content
+                if in_secure_context:
+                    # get the content of the clipboard, if any
+                    if clipboard_content := await page.evaluate('() => navigator.clipboard.readText()'):
+                        self.javascript_context['clipboard_content'] = clipboard_content
             except Exception as e:
                 self.logger.warning(f"Unable to get clipboard content: {e}")
 
