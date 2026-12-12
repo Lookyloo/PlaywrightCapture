@@ -107,6 +107,9 @@ class CaptureResponse(TypedDict, total=False):
     video_filename: str | None
     video_file: bytes | None
 
+    # For now, only the clipboard content, but might contain other things in the future
+    javascript_context: dict[str, str] | None
+
 
 class PlaywrightCaptureLogAdapter(LoggerAdapter):  # type: ignore[type-arg]
     """
@@ -250,6 +253,9 @@ class Capture():
 
         # Gather console messages
         self.console_messages: list[dict[str, str | int | float]] = []
+
+        # Store javascript context during and at the end of the capture
+        self.javascript_context: dict[str, str] = {}
 
         # Prepare the env to use for playwright
         if env:
@@ -649,7 +655,6 @@ class Capture():
         # See https://github.com/microsoft/playwright/issues/16577
         chromium_permissions = [
             'accelerometer',
-            # 'accessibility-events',  # broken in v1.49 - https://github.com/microsoft/playwright-python/issues/2663
             'ambient-light-sensor',
             'background-sync',
             'camera',
@@ -657,13 +662,17 @@ class Capture():
             'clipboard-write',
             'geolocation',
             'gyroscope',
+            # Probably don't want these two
+            # 'local-fonts',
+            # 'local-network-access',
             'magnetometer',
             'microphone',
             'midi-sysex',
             'midi',
             'notifications',
             'payment-handler',
-            'storage-access'
+            'storage-access',
+            'screen-wake-lock'
         ]
 
         firefox_permissions = ['geolocation', 'notifications']
@@ -1158,6 +1167,18 @@ class Capture():
             self.should_retry = True
 
         to_return['storage'] = await self._safe_get_storage_state(page)
+
+        if self.browser_name == 'chromium':
+            # not supported in other browsers (permissions)
+            try:
+                # get the content of the clipboard, if any
+                if clipboard_content := await page.evaluate('() => navigator.clipboard.readText()'):
+                    self.javascript_context['clipboard_content'] = clipboard_content
+            except Exception as e:
+                self.logger.warning(f"Unable to get clipboard content: {e}")
+
+        if self.javascript_context:
+            to_return['javascript_context'] = self.javascript_context
 
         try:
             if page.is_closed():
