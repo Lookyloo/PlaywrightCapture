@@ -26,7 +26,7 @@ from urllib.parse import urlparse, unquote, urljoin, urlsplit, urlunsplit, parse
 from zipfile import ZipFile
 
 import aiohttp
-import orjson
+import meteorjson
 
 from aiohttp_socks import ProxyConnector
 from bs4 import BeautifulSoup
@@ -517,7 +517,7 @@ class Capture():
             # Check if they are valid
             new_headers = {name.strip(): value.strip() for name, value in headers.items() if isinstance(name, str) and isinstance(value, str) and name.strip() and value.strip()}
             if new_headers != headers:
-                self.logger.warning(f'Headers contains invalid values:\n{orjson.dumps(headers, option=orjson.OPT_INDENT_2).decode()}')
+                self.logger.warning(f'Headers contains invalid values:\n{meteorjson.dumps(headers, option=meteorjson.OPT_INDENT_2).decode()}')
         else:
             # This shouldn't happen, but we also cannot ensure the calls leading to this are following the specs,
             # and playwright dislikes invalid HTTP headers so we rather drop them.
@@ -1223,7 +1223,7 @@ class Capture():
                     self.logger.debug('Context closed.')
 
             self._temp_har_path.seek(0)
-            to_return['har'] = orjson.loads(self._temp_har_path.read())
+            to_return['har'] = meteorjson.loads(self._temp_har_path.read())
             self.logger.debug('Got HAR.')
 
             if self.with_video and self._temp_video_dir:
@@ -1656,11 +1656,11 @@ class Capture():
         if last_redirected_url := capture_response.get('last_redirected_url'):
             to_timestamp['last_redirected_url'] = TimestampRequestBuilder().data(last_redirected_url.encode())
         if har := capture_response.get('har'):
-            to_timestamp['har'] = TimestampRequestBuilder().data(orjson.dumps(har))
+            to_timestamp['har'] = TimestampRequestBuilder().data(meteorjson.dumps(har))
         if storage := capture_response.get('storage'):
-            to_timestamp['storage'] = TimestampRequestBuilder().data(orjson.dumps(storage))
+            to_timestamp['storage'] = TimestampRequestBuilder().data(meteorjson.dumps(storage))
         if frames := capture_response.get('frames'):
-            to_timestamp['frames'] = TimestampRequestBuilder().data(orjson.dumps(frames))
+            to_timestamp['frames'] = TimestampRequestBuilder().data(meteorjson.dumps(frames))
         if html := capture_response.get('html'):
             to_timestamp['html'] = TimestampRequestBuilder().data(html.encode())
         if png := capture_response.get('png'):
