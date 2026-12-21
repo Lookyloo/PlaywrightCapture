@@ -26,6 +26,33 @@ async with Capture(capture_settings=capture_settings) as capture:
 Entries is a dictionaries that contains (if all goes well) the HAR, the screenshot, all the cookies of the session, the URL as it is in the browser at the end of the capture, and the full HTML page as rendered.
 
 
+## Interactive batches
+
+After `page = await capture.setup_page_capture()`, call
+`actions = capture.get_page_actions(page, validate_url)` before
+`await capture.open_page(page)`. The asynchronous `validate_url(url)` callback
+should raise `ValueError` for destinations disallowed by your application.
+
+```python
+from lookyloo_models import InteractiveBatch
+
+batch = InteractiveBatch.model_validate({"commands": [
+    {"action": "get_html"},
+    {"action": "screenshot_element", "selector": "h1"}
+]})
+html, png = await actions.execute_batch(batch)
+```
+
+Reuse the same actions object for subsequent batches and serialize calls on
+that page. The image listener reads each response body once. Live image lookups
+use source and redirect URLs for the current document. Navigation clears these
+lookups while favicon discovery retains recognized images across the capture.
+Screenshots use CSS pixels, with element click offsets
+measured from the PNG's top-left corner. On failure, `BatchError.results`
+holds completed results and `failed_index` identifies the failed step.
+Finalize with `await capture.capture_page(page=page, current_page_only=True,
+max_depth_capture_time=90)` once interaction ends.
+
 # reCAPTCHA bypass
 
 No blackmagic, it is just a reimplementation of a [well known technique](https://github.com/NikolaiT/uncaptcha3)

@@ -10,7 +10,7 @@ from playwrightcapture.exceptions import UnknownPlaywrightDevice
 
 
 def test_unknown_device_stops_playwright() -> None:
-    playwright = MagicMock(devices={}, stop=AsyncMock())
+    playwright = MagicMock(devices={})
     settings = CaptureSettings(url='https://example.com', device_name='missing-test-device')
 
     async def run() -> None:
@@ -19,15 +19,15 @@ def test_unknown_device_stops_playwright() -> None:
                 pytest.fail('Unexpectedly entered the capture')
 
     with patch('playwrightcapture.capture.async_playwright') as factory:
-        factory.return_value.start = AsyncMock(return_value=playwright)
+        factory.return_value.__aenter__.return_value = playwright
         asyncio.run(run())
 
-    playwright.stop.assert_awaited_once()
+    factory.return_value.__aexit__.assert_awaited_once()
 
 
 @pytest.mark.parametrize('error', [Error('Browser launch failed'), asyncio.CancelledError()])
 def test_failed_browser_launch_stops_playwright(error: BaseException) -> None:
-    playwright = MagicMock(stop=AsyncMock())
+    playwright = MagicMock()
     playwright['chromium'].launch = AsyncMock(side_effect=error)
 
     async def run() -> None:
@@ -36,20 +36,20 @@ def test_failed_browser_launch_stops_playwright(error: BaseException) -> None:
                 pytest.fail('Unexpectedly entered the capture')
 
     with patch('playwrightcapture.capture.async_playwright') as factory:
-        factory.return_value.start = AsyncMock(return_value=playwright)
+        factory.return_value.__aenter__.return_value = playwright
         asyncio.run(run())
 
-    playwright.stop.assert_awaited_once()
+    factory.return_value.__aexit__.assert_awaited_once()
 
 
 def test_failed_temp_directory_closes_browser_and_driver() -> None:
-    playwright = MagicMock(stop=AsyncMock())
+    playwright = MagicMock()
     browser = MagicMock(close=AsyncMock())
     playwright['chromium'].launch = AsyncMock(return_value=browser)
 
     async def run() -> None:
         with pytest.raises(OSError, match='Cannot create capture directory'):
-            async with Capture(capture_settings=CaptureSettings(url='https://example.com')):
+            async with Capture(capture_settings=CaptureSettings(url='https://example.com', with_video=True)):
                 pytest.fail('Unexpectedly entered the capture')
 
     with (
@@ -57,8 +57,8 @@ def test_failed_temp_directory_closes_browser_and_driver() -> None:
         patch('playwrightcapture.capture.TemporaryDirectory',
               side_effect=OSError('Cannot create capture directory')),
     ):
-        factory.return_value.start = AsyncMock(return_value=playwright)
+        factory.return_value.__aenter__.return_value = playwright
         asyncio.run(run())
 
     browser.close.assert_awaited_once()
-    playwright.stop.assert_awaited_once()
+    factory.return_value.__aexit__.assert_awaited_once()

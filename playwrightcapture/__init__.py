@@ -1,3 +1,4 @@
+from .actions import PageActions, BatchError
 from .capture import Capture  # noqa
 from .capture import CaptureResponse  # noqa
 from .capture import FramesResponse  # noqa
@@ -9,6 +10,8 @@ from .exceptions import (PlaywrightCaptureException, UnknownPlaywrightDeviceType
 
 __all__ = [
     'Capture',
+    'PageActions',
+    'BatchError',
     'CaptureResponse',
     'FramesResponse',
     'TrustedTimestampSettings',
