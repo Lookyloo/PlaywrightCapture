@@ -42,6 +42,7 @@ from rfc3161_client import TimestampRequestBuilder, TimeStampRequest, HashAlgori
 from w3lib.html import strip_html5_whitespace
 from w3lib.url import canonicalize_url, safe_url_string
 
+from .actions import PageActions
 from .exceptions import UnknownPlaywrightBrowser, UnknownPlaywrightDevice, InvalidPlaywrightParameter, PlaywrightCaptureException
 from .helpers import get_local_hostnames
 from .socks5dnslookup import Socks5Resolver
@@ -240,6 +241,7 @@ class Capture():
 
         # Per-page capture state populated by setup_page_capture().
         self._multiple_downloads: list[tuple[str, bytes]] = []
+        self._page_actions: PageActions | None = None
         self._store_request: Callable[[Request], Awaitable[None]] | None = None
 
         # if true, stop getting images from requests
@@ -357,6 +359,14 @@ class Capture():
             return False
         return True
 
+    def get_page_actions(self, page: Page, validate_url: Callable[[str], Awaitable[None]]) -> PageActions:
+        """Attach once after setup_page_capture and before open_page to observe initial images."""
+        if self._page_actions is None:
+            self._page_actions = PageActions(page, validate_url)
+        elif self._page_actions.page is not page:
+            raise InvalidPlaywrightParameter('Page actions already attached to another page')
+        return self._page_actions
+
     async def setup_page_capture(self) -> Page:
         """Prepare a page for a single-page capture without changing capture semantics.
 
@@ -396,23 +406,39 @@ class Capture():
                 self.wait_for_download -= 1
 
         async def store_request(request: Request) -> None:
-            # This method is called on each request, to store the body (if it is an image) in a dict indexed by URL
-            if self.got_favicons or request.resource_type != 'image':
+            if request.resource_type != 'image':
                 return
+            actions = self._page_actions
+            if actions is not None and actions.page is not page:
+                actions = None
+            if self.got_favicons and actions is None:
+                return
+            generation = actions.generation if actions is not None else None
+            body = None
             try:
-                if response := await request.response():
-                    if self.got_favicons:
-                        return
-                    if request.resource_type == 'image' and response.ok:
-                        try:
-                            if body := await response.body():
-                                m = self.magicdb.best_magic_buffer(body, None)
-                                if m.mime_type.startswith('image'):
-                                    self._requests[request.url] = body
-                        except Exception:
-                            pass
+                response = await request.response()
+                if self.got_favicons and actions is None:
+                    return
+                # The final request will populate the entire redirect chain.
+                if response and response.status in (301, 302, 303, 307, 308):
+                    return
+                if response and response.ok:
+                    body = await response.body()
             except Exception as e:
-                self.logger.info(f'Unable to store request: {e}')
+                self.logger.debug(f'Unable to read image response: {e}')
+
+            if actions is not None and actions.generation == generation:
+                actions.record_image(request, body)
+
+            # Favicon discovery spans the capture, including previous documents.
+            # Only keep recognized images, without copying or re-reading their bytes.
+            if body and not self.got_favicons:
+                try:
+                    m = self.magicdb.best_magic_buffer(body, None)
+                    if m.mime_type.startswith('image'):
+                        self._requests[request.url] = body
+                except Exception as e:
+                    self.logger.debug(f'Unable to identify image response: {e}')
 
         async def _override_content_disposition_handler(route: Route, request: Request) -> None:
             """Special case to handle PDF rendered in the browser directly"""
