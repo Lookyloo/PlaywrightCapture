@@ -24,7 +24,7 @@ dependencies = [
     "rfc3161-client (>=1.0.4,<2.0.0)",
     "meteorjson[orjson] (>=3.12,<4)",
     "pure-magic-rs (>=0.6.2)",
-    "lookyloo-models (>=0.5.2)",
+    "lookyloo-models (>=0.5.5)",
     "charset-normalizer (>=3.4.6,<4.0.0)",
     "pyfaup-rs (>=0.4.33)"
 ]
