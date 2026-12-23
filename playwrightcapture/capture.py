@@ -1366,9 +1366,9 @@ class Capture():
         if self.only_global_lookup:
             # routes are processed in reverse order, the latest one in this list is processed first
             # See: https://playwright.dev/python/docs/api/class-route#route-fallback
-            await page.route("**/*", handler=catch_local_route)  # last one to be checked
+            await page.context.route("**/*", handler=catch_local_route)  # last one to be checked
             # unless they're the actual URL we're rendering, block.
-            await page.route("file:**/*", handler=catch_file_route)
+            await page.context.route("file:**/*", handler=catch_file_route)
 
             # these schemes are allowed to continue by default, they do not hit anything private
             allowed_schemes = [
@@ -1382,7 +1382,7 @@ class Capture():
                 "chrome-extension:**/*"
             ]
             for scheme in allowed_schemes:
-                await page.route(scheme, lambda route: route.continue_())
+                await page.context.route(scheme, lambda route: route.continue_())
         if not url:
             url = self.initial_url
         try:
