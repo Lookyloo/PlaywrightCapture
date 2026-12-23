@@ -1315,7 +1315,7 @@ class Capture():
                 self.logger.warning(f"Attempt to open {hostname} (custom block): {url}")
                 return False, f"Attempted to open {hostname}, blocked."
             elif str(hostname) == 'localhost':
-                # NOTE: probsbly a duplicate from below
+                # NOTE: probably a duplicate from below
                 self.logger.warning(f"Attempt to open localhost: {url}")
                 return False, "Attempted to open localhost, blocked."
             elif str(hostname) in get_local_hostnames():
@@ -1355,14 +1355,18 @@ class Capture():
 
             async def check_response(route: Route) -> None:
                 # NOTE: yes, it will follow the redirect (if any), but we have a chance to catch it
-                response = await route.fetch()
-                public, message = self.__check_local_url(response.url)
-                if public:
-                    await route.fulfill(response=response)
-                else:
+                try:
+                    response = await route.fetch()
+                    public, message = self.__check_local_url(response.url)
+                    if public:
+                        await route.fulfill(response=response)
+                    else:
+                        await route.fulfill(status=404, content_type="text/plain",
+                                            headers=response.headers,
+                                            body=f'[In Response] {message}')
+                except Error as e:
                     await route.fulfill(status=404, content_type="text/plain",
-                                        headers=response.headers,
-                                        body=f'[In Response] {message}')
+                                        body=f'[In Response] {e}')
 
             if request.url == url:
                 # Fetch original response.
