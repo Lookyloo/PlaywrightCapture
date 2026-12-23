@@ -1352,14 +1352,26 @@ class Capture():
                 await route.fulfill(status=404, content_type="text/plain", body=f"Attempted to open {request.url}, blocked.")
 
         async def catch_local_route(route: Route, request: Request) -> None:
+
+            async def check_response(route: Route) -> None:
+                # NOTE: yes, it will follow the redirect (if any), but we have a chance to catch it
+                response = await route.fetch()
+                public, message = self.__check_local_url(response.url)
+                if public:
+                    await route.fulfill(response=response)
+                else:
+                    await route.fulfill(status=404, content_type="text/plain",
+                                        headers=response.headers,
+                                        body=f'[In Response] {message}')
+
             if request.url == url:
-                # the URL we want to capture, all good
-                await route.continue_()
+                # Fetch original response.
+                await check_response(route)
             else:
                 # other URLs
                 public, message = self.__check_local_url(request.url)
                 if public:
-                    await route.continue_()
+                    await check_response(route)
                 else:
                     await route.fulfill(status=404, content_type="text/plain", body=message)
 
