@@ -45,7 +45,7 @@ classifiers=[
 [project.optional-dependencies]
 recaptcha = [
     "pydub-ng (>=0.2.0)",
-    "SpeechRecognition (>=3.18.0)"
+    "SpeechRecognition (>=3.19.0)"
 ]
 
 [tool.poetry.group.dev.dependencies]
