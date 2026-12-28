@@ -52,7 +52,7 @@ recaptcha = [
 types-beautifulsoup4 = "^4.12.0.20250516"
 pytest = "^9.2.0"
 mypy = "^2.5.0"
-types-dateparser = "^1.5.0.20261220"
+types-dateparser = "^1.5.0.20261223"
 types-pytz = "^2026.6.0.20261217"
 
 
