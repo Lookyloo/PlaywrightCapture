@@ -1347,6 +1347,7 @@ class Capture():
         async def catch_file_route(route: Route, request: Request) -> None:
             if unquote(request.url) == url:
                 # the path we're trying to capture, it's fine
+                # NOTE: we use continue because we explicitely do not want to use any other route
                 await route.continue_()
             else:
                 # block everything else
@@ -1354,30 +1355,17 @@ class Capture():
                 await route.fulfill(status=404, content_type="text/plain", body=f"Attempted to open {request.url}, blocked.")
 
         async def catch_local_route(route: Route, request: Request) -> None:
-
-            async def check_response(route: Route) -> None:
-                # NOTE: yes, it will follow the redirect (if any), but we have a chance to catch it
-                try:
-                    response = await route.fetch()
-                    public, message = self.__check_local_url(response.url)
-                    if public:
-                        await route.fulfill(response=response)
-                    else:
-                        await route.fulfill(status=404, content_type="text/plain",
-                                            headers=response.headers,
-                                            body=f'[In Response] {message}')
-                except Error as e:
-                    await route.fulfill(status=404, content_type="text/plain",
-                                        body=f'[In Response] {e}')
-
+            # NOTE: yes, it will follow the redirect (if any), even if it goes to a local URL.
+            # It is by design in Playwright and we cannnot get the response *and* have it in the HAR:
+            # https://github.com/microsoft/playwright/issues/44867#issuecomment-7850237999
             if request.url == url:
                 # Fetch original response.
-                await check_response(route)
+                await route.fallback()
             else:
                 # other URLs
                 public, message = self.__check_local_url(request.url)
                 if public:
-                    await check_response(route)
+                    await route.fallback()
                 else:
                     await route.fulfill(status=404, content_type="text/plain", body=message)
 
@@ -1399,6 +1387,7 @@ class Capture():
                 # also purely internal to the browser
                 "chrome-extension:**/*"
             ]
+            # NOTE: we use continue because we explicitely do not want to use any other route
             for scheme in allowed_schemes:
                 await page.context.route(scheme, lambda route: route.continue_())
         if not url:
