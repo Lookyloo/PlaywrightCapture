@@ -455,13 +455,15 @@ class Capture():
                 else:
                     await asyncio.sleep(1)
 
-        if self.browser_name == 'chromium' and self.headless:
+        # NOTE: this settings isn't working well because many PDFs aren't in URLs that end as .pdf
+        #       AND using page.route bypass the context routes handlers
+        # if self.browser_name == 'chromium' and self.headless:
             # overwrite in chromium in headless mode, to trigger a download
             # otherwise it is rendered in the PDF viewer.
-            try:
-                await page.route("**/*.pdf", handler=_override_content_disposition_handler)
-            except Error as e:
-                self.logger.warning(f'Failed at fetching PDF in headless chromium: {e}')
+        #     try:
+        #         await page.route("**/*.pdf", handler=_override_content_disposition_handler)
+        #     except Error as e:
+        #         self.logger.warning(f'Failed at fetching PDF in headless chromium: {e}')
 
         if self.allow_tracking:
             # Add authorization clickthroughs
